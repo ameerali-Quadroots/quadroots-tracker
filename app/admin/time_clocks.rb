@@ -56,14 +56,50 @@ controller do
       base.ransack(params[:q]).result
     end
   end
+
+  # Only a super admin may add timesheets, whatever the permission matrix says.
+  # Covers the page, the submit and every "New" link, which all ask here.
+  def authorized?(action, subject = nil)
+    adding = [ActiveAdmin::Auth::NEW, ActiveAdmin::Auth::CREATE].include?(action) &&
+             (subject == TimeClock || subject.is_a?(TimeClock))
+    return false if adding && !current_admin_user.super_admin?
+
+    super
+  end
+
+  # A plain record instead of scoped_collection.new: the index scope's joins
+  # have no place in a new row. Opened from an employee's timesheets, that
+  # employee is preselected.
+  def build_new_resource
+    TimeClock.new(user_id: params[:employee_id])
+  end
+
+  def create_resource(object)
+    run_create_callbacks(object) do
+      run_save_callbacks(object) { object.save_manual_entry }
+    end
+  end
 end
 
   belongs_to :user, optional: true
 
-  permit_params :employee_id, :clock_in, :clock_out, :total_duration, :status, :break_duration, :current_state,
-                breaks_attributes: [:id, :break_in, :break_out, :_destroy]
+  permit_params do
+    breaks = { breaks_attributes: [:id, :break_type, :break_in, :break_out, :_destroy] }
 
-  actions :all, except: [:new, :create]
+    # A new timesheet's totals and state are worked out, never typed in.
+    if params[:action] == "create"
+      [:user_id, :manual_shift_start, :clock_in, :clock_out, :status, breaks]
+    else
+      [:employee_id, :clock_in, :clock_out, :total_duration, :status, :break_duration, :current_state, breaks]
+    end
+  end
+
+  config.remove_action_item :new
+  action_item :new, only: :index, priority: 0 do
+    if authorized?(ActiveAdmin::Auth::NEW, TimeClock)
+      link_to "Add Timesheet", params[:employee_id] ? new_admin_employee_time_clock_path(params[:employee_id]) : new_admin_time_clock_path
+    end
+  end
 
   # Filters
   filter :employee_name_cont, as: :string, label: 'Employee Name'
@@ -322,7 +358,7 @@ end
                   end
     shift_end = shift_start + 9.hours + 15.minutes
 
-    duplicate_ips_in_shift = TimeClock.where(clock_in: shift_start..shift_end).group(:ip_address).having('count(*) > 1').pluck(:ip_address)
+    duplicate_ips_in_shift = TimeClock.where(clock_in: shift_start..shift_end).where.not(ip_address: nil).group(:ip_address).having('count(*) > 1').pluck(:ip_address)
 
     column :ip_address do |tc|
       ip = tc.ip_address
@@ -348,25 +384,48 @@ end
   end
 
   # Edit Page
-  form do |f|
+  form title: proc { |tc| tc.new_record? ? "Add Timesheet" : "Edit Time Clock" } do |f|
     f.semantic_errors
 
-    f.inputs "TimeClock Details" do
-      f.input :employee
-      f.input :clock_in, as: :datetime_picker
-      f.input :clock_out, as: :datetime_picker
-      f.input :status
-      f.input :current_state
-      f.input :total_duration
+    if f.object.new_record?
+      f.inputs "New Timesheet" do
+        f.input :employee, collection: User.employed.order(:name).map { |u|
+                  ["#{u.name.to_s.strip} (#{[u.department.presence, u.shift_time&.strftime('%I:%M %p')].compact.join(', ')})", u.id]
+                },
+                prompt: "Select an employee", input_html: { class: "select2-filter", style: "width:50%" }
+        f.input :clock_in, as: :datetime_picker, required: true
+        f.input :clock_out, as: :datetime_picker, required: false,
+                hint: "Leave empty only if the employee is still working this shift."
+        f.input :manual_shift_start, as: :string, label: "Shift start", required: false,
+                input_html: { type: "time" },
+                hint: "Leave empty to use the employee's current shift time. Fill in if it was different that day."
+        f.input :status, as: :select, required: false, include_blank: "Automatic (from the clock in)",
+                collection: [["On time", "on_time"], ["Late", "late"]]
+      end
+    else
+      f.inputs "TimeClock Details" do
+        f.input :employee
+        f.input :clock_in, as: :datetime_picker
+        f.input :clock_out, as: :datetime_picker
+        f.input :status
+        f.input :current_state
+        f.input :total_duration
+      end
     end
 
     f.inputs "Breaks" do
       f.has_many :breaks, allow_destroy: true, new_record: true do |b|
+        # An old row's odd spelling stays selectable so saving does not drop it.
+        b.input :break_type, as: :select, collection: (Break::VALID_BREAK_TYPES | [b.object.break_type.presence].compact),
+                             prompt: "Select a break type"
         b.input :break_in, as: :datetime_picker
         b.input :break_out, as: :datetime_picker
       end
     end
 
-    f.actions
+    f.actions do
+      f.action :submit, label: ("Add Timesheet" if f.object.new_record?)
+      f.cancel_link(collection_path)
+    end
   end
 end

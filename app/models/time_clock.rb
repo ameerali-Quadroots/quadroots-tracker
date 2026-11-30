@@ -1,4 +1,6 @@
 class TimeClock < ApplicationRecord
+  include ManualEntry
+
   # How long a shift runs from its start: 8 PM to 5 AM, 8:30 PM to 5:30 AM.
   SHIFT_LENGTH = 9.hours
 
