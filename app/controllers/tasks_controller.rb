@@ -18,6 +18,11 @@ class TasksController < ApplicationController
 
   REPORTS = %w[weekly_timing monthly_stats task_list].freeze
   PER_PAGE_OPTIONS = [20, 50, 100].freeze
+  THIS_MONTH_FILTERS = {
+    "created" => "Created this month",
+    "due" => "Due this month",
+    "completed" => "Completed this month"
+  }.freeze
 
   def index
     redirect_to manager_task_manager? ? dashboard_tasks_path : my_tasks_tasks_path
@@ -335,6 +340,8 @@ class TasksController < ApplicationController
       scope = scope.where(sprint_id: Sprint.joins(:project).where(projects: { client_id: params[:client_id] }).select(:id))
     end
 
+    scope = this_month_tasks(scope)
+
     if params[:q].present?
       term = "%#{params[:q].to_s.strip.downcase}%"
       scope = scope.where("LOWER(tasks.title) LIKE :t OR LOWER(tasks.description) LIKE :t", t: term)
@@ -342,6 +349,17 @@ class TasksController < ApplicationController
 
     scope = scope.where(id: over_sla_task_ids) if params[:over] == "1"
     scope
+  end
+
+  # Always the calendar month we are in now, independent of the week/month
+  # period the team-hours tab is showing.
+  def this_month_tasks(scope)
+    case params[:this_month]
+    when "created" then scope.where(created_at: Time.current.all_month)
+    when "due" then scope.where(due_date: Date.current.all_month)
+    when "completed" then scope.where(status: "completed", ended_at: Time.current.all_month)
+    else scope
+    end
   end
 
   # An unfinished task's SLA breach depends on the clock right now, so this

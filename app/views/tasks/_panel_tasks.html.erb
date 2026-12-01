@@ -4,7 +4,8 @@
 <% filtered = params[:status].present? || params[:executive_id].present? ||
               params[:sprint_id].present? || params[:mine] == "1" ||
               params[:q].present? || params[:over] == "1" ||
-              params[:client_id].present? || params[:priority].present? || params[:task_type_id].present? %>
+              params[:client_id].present? || params[:priority].present? || params[:task_type_id].present? ||
+              TasksController::THIS_MONTH_FILTERS.key?(params[:this_month]) %>
 <% first_row = @tasks_total.zero? ? 0 : (@page - 1) * @per_page + 1 %>
 <% last_row  = [@page * @per_page, @tasks_total].min %>
 
@@ -91,6 +92,16 @@
         </select>
       </label>
 
+      <label>
+        <span class="visually-hidden">Filter by this month</span>
+        <select class="tm-select tm-select--inline" data-tm-filter-field="this_month" data-tm-regions="tasks">
+          <option value="">Any time</option>
+          <% TasksController::THIS_MONTH_FILTERS.each do |value, label| %>
+            <option value="<%= value %>" <%= "selected" if params[:this_month] == value %>><%= label %></option>
+          <% end %>
+        </select>
+      </label>
+
       <button type="button" class="tm-btn tm-btn--sm <%= 'tm-btn--primary' if params[:mine] == '1' %>"
               data-tm-filter='<%= { mine: params[:mine] == "1" ? "" : "1" }.to_json %>' data-tm-regions="tasks">
         Assigned by me
@@ -105,7 +116,7 @@
         <p class="tm-empty__title">Nothing matches these filters</p>
         <p class="tm-empty__body">Widen the search, or clear the filters to see the whole department's work.</p>
         <button type="button" class="tm-btn tm-btn--sm"
-                data-tm-filter='{"status":"","executive_id":"","sprint_id":"","mine":"","q":"","over":"","client_id":"","priority":"","task_type_id":""}'
+                data-tm-filter='{"status":"","executive_id":"","sprint_id":"","mine":"","q":"","over":"","client_id":"","priority":"","task_type_id":"","this_month":""}'
                 data-tm-regions="tasks">Clear filters</button>
       <% else %>
         <p class="tm-empty__title">No tasks yet</p>
@@ -121,7 +132,7 @@
       <div class="tm-filterbar">
         <span><%= pluralize(@tasks_total, "task") %> match your filters</span>
         <button type="button" class="tm-btn tm-btn--sm tm-btn--ghost"
-                data-tm-filter='{"status":"","executive_id":"","sprint_id":"","mine":"","q":"","over":"","client_id":"","priority":"","task_type_id":""}'
+                data-tm-filter='{"status":"","executive_id":"","sprint_id":"","mine":"","q":"","over":"","client_id":"","priority":"","task_type_id":"","this_month":""}'
                 data-tm-regions="tasks"><i class="fa-solid fa-xmark" aria-hidden="true"></i>Clear filters</button>
       </div>
     <% end %>

@@ -93,6 +93,33 @@ class TasksListingTest < ActionDispatch::IntegrationTest
     assert_select "#tm-region-tasks .tm-table tbody tr", count: 0
   end
 
+  test "tasks can be filtered to those created, due or completed this month" do
+    travel_to Time.zone.local(2026, 7, 15, 12) do
+      # 00:30 on the 1st in Karachi is still June in UTC.
+      first = Time.zone.local(2026, 7, 1, 0, 30)
+      june = Time.zone.local(2026, 6, 30, 23, 30)
+      august = Time.zone.local(2026, 8, 1, 0, 30)
+      make("Created in", created_at: first)
+      make("Due in", created_at: june, due_date: Date.new(2026, 7, 31))
+      make("Due after", created_at: june, due_date: Date.new(2026, 8, 1))
+      make("Done in", created_at: june, status: "completed", started_at: june, ended_at: first)
+      make("Done before", created_at: june, status: "completed", started_at: june, ended_at: june)
+      make("Created after", created_at: august)
+
+      { "created" => "Created in", "due" => "Due in", "completed" => "Done in" }.each do |value, title|
+        get dashboard_tasks_path(this_month: value)
+
+        assert_select "#tm-region-tasks .tm-table tbody tr", count: 1
+        assert_select "#tm-region-tasks .tm-table tbody tr", text: /#{title}/
+        assert_select "select[data-tm-filter-field=this_month] option[selected][value=#{value}]"
+        assert_select "#tm-region-tasks .tm-filterbar"
+      end
+
+      get dashboard_tasks_path(this_month: "bogus")
+      assert_select "#tm-region-tasks .tm-table tbody tr", count: 6
+    end
+  end
+
   test "the dashboard lists every executive's task totals and every client's" do
     make("Client task", sprint: sprints(:crm_week_one))
 
